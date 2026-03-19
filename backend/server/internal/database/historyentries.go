@@ -11,7 +11,13 @@ import (
 
 func (db *DB) CountApproximateHistoryEntries(ctx context.Context) (int64, error) {
 	var numDbEntries int64
-	err := db.WithContext(ctx).Raw("SELECT reltuples::bigint FROM pg_class WHERE relname = 'enc_history_entries'").Row().Scan(&numDbEntries)
+	var err error
+	if db.DB.Name() == "sqlite" {
+		tx := db.WithContext(ctx).Model(&shared.EncHistoryEntry{}).Count(&numDbEntries)
+		err = tx.Error
+	} else {
+		err = db.WithContext(ctx).Raw("SELECT reltuples::bigint FROM pg_class WHERE relname = 'enc_history_entries'").Row().Scan(&numDbEntries)
+	}
 	if err != nil {
 		return 0, fmt.Errorf("DB Error: %w", err)
 	}

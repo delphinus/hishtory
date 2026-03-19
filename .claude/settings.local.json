@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 -c \":*)",
+      "Bash(mv .hishtory/.hishtory.config.tmp .hishtory/.hishtory.config)",
+      "Bash(~/.hishtory/.hishtory.config.tmp)",
+      "Bash(mv ~/.hishtory/.hishtory.config.tmp ~/.hishtory/.hishtory.config)",
+      "Bash(chmod:*)",
+      "Bash(hishtory config-get:*)"
+    ]
+  }
+}
