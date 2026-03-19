@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -86,6 +88,25 @@ func NewServer(db *database.DB, options ...Option) *Server {
 	return &srv
 }
 
+// GetLogWriter returns an io.Writer that writes to both stdout and the log file
+// specified by HISHTORY_LOG_FILE. If the env var is not set, only stdout is used.
+func GetLogWriter() io.Writer {
+	logFile := os.Getenv("HISHTORY_LOG_FILE")
+	if logFile == "" {
+		return os.Stdout
+	}
+	if err := os.MkdirAll(filepath.Dir(logFile), 0755); err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to create log directory: %v\n", err)
+		return os.Stdout
+	}
+	f, err := os.OpenFile(logFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to open log file %s: %v\n", logFile, err)
+		return os.Stdout
+	}
+	return io.MultiWriter(os.Stdout, f)
+}
+
 func (s *Server) Run(ctx context.Context, addr string) error {
 	mux := httptrace.NewServeMux()
 
@@ -99,7 +120,7 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 	}
 	middlewares := mergeMiddlewares(
 		withPanicGuard(s.statsd),
-		withLogging(s.statsd, os.Stdout),
+		withLogging(s.statsd, GetLogWriter()),
 	)
 
 	mux.Handle("/api/v1/submit", middlewares(http.HandlerFunc(s.apiSubmitHandler)))

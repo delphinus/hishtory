@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
 	"time"
 
@@ -34,13 +33,7 @@ func isProductionEnvironment() bool {
 }
 
 func getLoggerConfig() logger.Interface {
-	// The same as the default logger, except with a higher SlowThreshold
-	return logger.New(log.New(os.Stdout, "\r\n", log.LstdFlags), logger.Config{
-		SlowThreshold:             1000 * time.Millisecond,
-		LogLevel:                  logger.Info,
-		IgnoreRecordNotFoundError: false,
-		Colorful:                  true,
-	})
+	return server.NewJSONGormLogger(server.GetLogWriter(), 1000*time.Millisecond, logger.Info, false)
 }
 
 func OpenDB() (*database.DB, error) {
