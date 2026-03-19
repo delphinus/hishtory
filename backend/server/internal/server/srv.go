@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ddworken/hishtory/backend/server/internal/database"
+	"github.com/ddworken/hishtory/backend/server/internal/logging"
 	"github.com/ddworken/hishtory/shared"
 
 	"github.com/DataDog/datadog-go/statsd"
@@ -114,7 +115,7 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 		defer configureObservability(mux, s.releaseVersion)()
 		go func() {
 			if err := s.db.DeepClean(ctx); err != nil {
-				fmt.Println("failed to deep clean: %w", err)
+				logging.Logf(ctx, "ERROR", "failed to deep clean: %v", err)
 			}
 		}()
 	}
@@ -153,7 +154,7 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 		Handler: mux,
 	}
 
-	fmt.Printf("Listening on %s\n", addr)
+	logging.Logf(nil, "INFO", "Listening on %s", addr)
 	if err := httpServer.ListenAndServe(); err != nil {
 		if !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("http.ListenAndServe: %w", err)
@@ -171,7 +172,7 @@ func (s *Server) UpdateReleaseVersion(v string, updateInfo shared.UpdateInfo) {
 func (s *Server) handleNonCriticalError(err error) {
 	if err != nil {
 		if s.isProductionEnvironment {
-			fmt.Printf("Unexpected non-critical error: %v", err)
+			logging.Logf(nil, "WARNING", "Unexpected non-critical error: %v", err)
 		} else {
 			panic(fmt.Errorf("unexpected non-critical error: %w", err))
 		}

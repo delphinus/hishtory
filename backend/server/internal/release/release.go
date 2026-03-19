@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/ddworken/hishtory/backend/server/internal/logging"
 	"github.com/ddworken/hishtory/shared"
 )
 
@@ -30,7 +31,7 @@ func UpdateReleaseVersion() error {
 		return fmt.Errorf("failed to read github API response body: %w", err)
 	}
 	if resp.StatusCode == 403 && strings.Contains(string(respBody), "API rate limit exceeded for ") {
-		fmt.Printf("skipping updating release version due to 403 rate limiting err, body=%#v\n", string(respBody))
+		logging.Logf(nil, "WARNING", "skipping updating release version due to 403 rate limiting err, body=%#v", string(respBody))
 		return nil
 	}
 	if resp.StatusCode != 200 {
@@ -71,17 +72,17 @@ func decrementVersionIfInvalid(initialVersion string) string {
 		updateInfo := BuildUpdateInfo(version)
 		err := assertValidUpdate(updateInfo)
 		if err == nil {
-			fmt.Printf("Found a valid version: %v\n", version)
+			logging.Logf(nil, "INFO", "Found a valid version: %v", version)
 			return version
 		}
-		fmt.Printf("Found %s to be an invalid version: %v\n", version, err)
+		logging.Logf(nil, "WARNING", "Found %s to be an invalid version: %v", version, err)
 		version, err = decrementVersion(version)
 		if err != nil {
-			fmt.Printf("Failed to decrement version after finding the latest version was invalid: %v\n", err)
+			logging.Logf(nil, "ERROR", "Failed to decrement version after finding the latest version was invalid: %v", err)
 			return initialVersion
 		}
 	}
-	fmt.Printf("Decremented the version 5 times and failed to find a valid version version number, initial version number: %v, last checked version number: %v\n", initialVersion, version)
+	logging.Logf(nil, "WARNING", "Decremented the version 5 times and failed to find a valid version, initial: %v, last checked: %v", initialVersion, version)
 	return initialVersion
 }
 

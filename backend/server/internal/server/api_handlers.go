@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ddworken/hishtory/backend/server/internal/database"
+	"github.com/ddworken/hishtory/backend/server/internal/logging"
 	"github.com/ddworken/hishtory/shared"
 	"github.com/ddworken/hishtory/shared/ai"
 
@@ -22,7 +23,7 @@ func (s *Server) apiSubmitHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		panic(fmt.Errorf("failed to decode: %w", err))
 	}
-	fmt.Printf("apiSubmitHandler: received request containg %d EncHistoryEntry\n", len(entries))
+	logging.Logf(r.Context(), "INFO", "apiSubmitHandler: received request containing %d EncHistoryEntry", len(entries))
 	if len(entries) == 0 {
 		return
 	}
@@ -38,7 +39,7 @@ func (s *Server) apiSubmitHandler(w http.ResponseWriter, r *http.Request) {
 	if len(devices) == 0 {
 		panic(fmt.Errorf("found no devices associated with user_id=%s, can't save history entry", entries[0].UserId))
 	}
-	fmt.Printf("apiSubmitHandler: Found %d devices\n", len(devices))
+	logging.Logf(r.Context(), "INFO", "apiSubmitHandler: Found %d devices", len(devices))
 
 	sourceDeviceId := getOptionalQueryParam(r, "source_device_id", s.isTestEnvironment)
 	err = s.db.AddHistoryEntriesForAllDevices(r.Context(), sourceDeviceId, devices, entries)
@@ -82,7 +83,7 @@ func (s *Server) apiBootstrapHandler(w http.ResponseWriter, r *http.Request) {
 	s.handleNonCriticalError(s.updateUsageData(r.Context(), version, remoteIPAddr, userId, deviceId, 0, false))
 	historyEntries, err := s.db.AllHistoryEntriesForUser(r.Context(), userId)
 	checkGormError(err)
-	fmt.Printf("apiBootstrapHandler: Found %d entries\n", len(historyEntries))
+	logging.Logf(r.Context(), "INFO", "apiBootstrapHandler: Found %d entries", len(historyEntries))
 	if err := json.NewEncoder(w).Encode(historyEntries); err != nil {
 		panic(err)
 	}
@@ -110,7 +111,7 @@ func (s *Server) apiQueryHandler(w http.ResponseWriter, r *http.Request) {
 	// Then retrieve
 	historyEntries, err := s.db.HistoryEntriesForDevice(r.Context(), deviceId, 5)
 	checkGormError(err)
-	fmt.Printf("apiQueryHandler: Found %d entries for %s\n", len(historyEntries), r.URL)
+	logging.Logf(r.Context(), "INFO", "apiQueryHandler: Found %d entries for %s", len(historyEntries), r.URL)
 	if err := json.NewEncoder(w).Encode(historyEntries); err != nil {
 		panic(err)
 	}
@@ -122,7 +123,7 @@ func (s *Server) apiQueryHandler(w http.ResponseWriter, r *http.Request) {
 			span, backgroundCtx := tracer.StartSpanFromContext(context.Background(), "apiQueryHandler.incrementReadCount")
 			err := s.db.IncrementEntryReadCountsForDevice(backgroundCtx, deviceId)
 			if err != nil {
-				fmt.Printf("failed to increment read counts: %v\n", err)
+				logging.Logf(backgroundCtx, "ERROR", "failed to increment read counts: %v", err)
 			}
 			span.Finish(tracer.WithError(err))
 		}()
@@ -147,7 +148,7 @@ func (s *Server) apiSubmitDumpHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		panic(fmt.Errorf("failed to decode: %w", err))
 	}
-	fmt.Printf("apiSubmitDumpHandler: received request containg %d EncHistoryEntry\n", len(entries))
+	logging.Logf(r.Context(), "INFO", "apiSubmitDumpHandler: received request containing %d EncHistoryEntry", len(entries))
 
 	// sanity check
 	for _, entry := range entries {
@@ -174,7 +175,7 @@ func (s *Server) apiBannerHandler(w http.ResponseWriter, r *http.Request) {
 	commitHash := getRequiredQueryParam(r, "commit_hash")
 	deviceId := getRequiredQueryParam(r, "device_id")
 	forcedBanner := r.URL.Query().Get("forced_banner")
-	fmt.Printf("apiBannerHandler: commit_hash=%#v, device_id=%#v, forced_banner=%#v\n", commitHash, deviceId, forcedBanner)
+	logging.Logf(r.Context(), "INFO", "apiBannerHandler: commit_hash=%#v, device_id=%#v, forced_banner=%#v", commitHash, deviceId, forcedBanner)
 	if getHishtoryVersion(r) == "v0.160" {
 		w.Write([]byte("Warning: hiSHtory v0.160 has a bug that slows down your shell! Please run `hishtory update` to upgrade hiSHtory."))
 		return
@@ -224,7 +225,7 @@ func (s *Server) apiRegisterHandler(w http.ResponseWriter, r *http.Request) {
 
 	existingDevicesCount, err := s.db.CountDevicesForUser(r.Context(), userId)
 	checkGormError(err)
-	fmt.Printf("apiRegisterHandler: existingDevicesCount=%d\n", existingDevicesCount)
+	logging.Logf(r.Context(), "INFO", "apiRegisterHandler: existingDevicesCount=%d", existingDevicesCount)
 	if err := s.db.CreateDevice(r.Context(), &database.Device{UserId: userId, DeviceId: deviceId, RegistrationIp: getRemoteAddr(r), RegistrationDate: time.Now(), IsIntegrationTestDevice: isIntegrationTestDevice}); err != nil {
 		checkGormError(err)
 	}
@@ -268,7 +269,7 @@ func (s *Server) addDeletionRequestHandler(w http.ResponseWriter, r *http.Reques
 		panic(fmt.Errorf("failed to decode: %w", err))
 	}
 	request.ReadCount = 0
-	fmt.Printf("addDeletionRequestHandler: received request containg %d messages to be deleted\n", len(request.Messages.Ids))
+	logging.Logf(r.Context(), "INFO", "addDeletionRequestHandler: received request containing %d messages to be deleted", len(request.Messages.Ids))
 
 	err := s.db.DeletionRequestCreate(r.Context(), &request)
 	checkGormError(err)
@@ -306,7 +307,7 @@ func (s *Server) feedbackHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		panic(fmt.Errorf("failed to decode: %w", err))
 	}
-	fmt.Printf("feedbackHandler: received request containg feedback %#v\n", feedback)
+	logging.Logf(r.Context(), "INFO", "feedbackHandler: received request containing feedback %#v", feedback)
 	err = s.db.FeedbackCreate(r.Context(), &feedback)
 	checkGormError(err)
 
@@ -370,7 +371,7 @@ func (s *Server) apiUninstallHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		panic(fmt.Errorf("failed to UninstallDevice(user_id=%s, device_id=%s): %w", userId, deviceId, err))
 	}
-	fmt.Printf("apiUninstallHandler: Deleted %d items from the DB\n", numDeleted)
+	logging.Logf(r.Context(), "INFO", "apiUninstallHandler: Deleted %d items from the DB", numDeleted)
 	w.Header().Set("Content-Length", "0")
 	w.WriteHeader(http.StatusOK)
 }

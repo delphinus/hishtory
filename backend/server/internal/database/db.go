@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ddworken/hishtory/backend/server/internal/logging"
 	"github.com/ddworken/hishtory/shared"
 
 	"github.com/jackc/pgx/v5/stdlib"
@@ -309,7 +310,7 @@ func (db *DB) DeletionRequestCreate(ctx context.Context, request *shared.Deletio
 		return fmt.Errorf("found no devices associated with user_id=%s, can't save history entry", userID)
 	}
 
-	fmt.Printf("db.DeletionRequestCreate: Found %d devices\n", len(devices))
+	logging.Logf(ctx, "INFO", "db.DeletionRequestCreate: Found %d devices", len(devices))
 
 	err = db.Transaction(func(tx *gorm.DB) error {
 		for _, device := range devices {
@@ -329,7 +330,7 @@ func (db *DB) DeletionRequestCreate(ctx context.Context, request *shared.Deletio
 	if err != nil {
 		return fmt.Errorf("db.DeleteMessagesFromBackend: %w", err)
 	}
-	fmt.Printf("addDeletionRequestHandler: Deleted %d rows in the backend\n", numDeleted)
+	logging.Logf(ctx, "INFO", "addDeletionRequestHandler: Deleted %d rows in the backend", numDeleted)
 	return nil
 }
 
@@ -474,10 +475,10 @@ func (db *DB) SelfHostedDeepClean(ctx context.Context) error {
 				return fmt.Errorf("failed to extract count of entries for inactive devices: %w", err)
 			}
 			if count > 10_000 {
-				fmt.Printf("WARNING: This server is persisting %d entries for devices that have been offline for more than 90 days. If this is unexpected, set the server environment variable HISHTORY_SELF_HOSTED_DEEP_CLEAN=1 to permanently delete these devices.\n", count)
+				logging.Logf(ctx, "WARNING", "This server is persisting %d entries for devices that have been offline for more than 90 days. If this is unexpected, set the server environment variable HISHTORY_SELF_HOSTED_DEEP_CLEAN=1 to permanently delete these devices.", count)
 			}
 		}
-		fmt.Println("Successfully checked for inactive devices")
+		logging.Log(ctx, "INFO", "Successfully checked for inactive devices")
 		return nil
 	})
 }
@@ -515,7 +516,7 @@ func (db *DB) DeepClean(ctx context.Context) error {
 		if r.Error != nil {
 			return fmt.Errorf("failed to delete entries for inactive users: %w", r.Error)
 		}
-		fmt.Printf("Ran deep clean for inactive users and deleted %d rows\n", r.RowsAffected)
+		logging.Logf(ctx, "INFO", "Ran deep clean for inactive users and deleted %d rows", r.RowsAffected)
 		return nil
 	})
 	if err != nil {
@@ -542,7 +543,7 @@ func (db *DB) DeepClean(ctx context.Context) error {
 		if r.Error != nil {
 			return fmt.Errorf("failed to delete entries for overly active users: %w", r.Error)
 		}
-		fmt.Printf("Ran deep clean for overly active users and deleted %d rows\n", r.RowsAffected)
+		logging.Logf(ctx, "INFO", "Ran deep clean for overly active users and deleted %d rows", r.RowsAffected)
 		return nil
 	})
 	if err != nil {
@@ -566,7 +567,7 @@ func (db *DB) DeepClean(ctx context.Context) error {
 		if r.Error != nil {
 			return fmt.Errorf("failed to delete entries for overly active users: %w", r.Error)
 		}
-		fmt.Printf("Ran deep clean for overly active deletion requests and deleted %d rows\n", r.RowsAffected)
+		logging.Logf(ctx, "INFO", "Ran deep clean for overly active deletion requests and deleted %d rows", r.RowsAffected)
 		return nil
 	})
 	if err != nil {
@@ -610,7 +611,7 @@ func (db *DB) DeepClean(ctx context.Context) error {
 		if r.Error != nil {
 			return fmt.Errorf("failed to delete integration test devices: %w", r.Error)
 		}
-		fmt.Printf("Ran deep clean for integration test devices and deleted %d rows\n", r.RowsAffected)
+		logging.Logf(ctx, "INFO", "Ran deep clean for integration test devices and deleted %d rows", r.RowsAffected)
 		return nil
 	})
 }

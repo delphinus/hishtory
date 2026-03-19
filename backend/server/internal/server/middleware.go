@@ -14,55 +14,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ddworken/hishtory/backend/server/internal/logging"
+
 	"github.com/DataDog/datadog-go/statsd"
 	"gopkg.in/DataDog/dd-trace-go.v1/ddtrace/ext"
 	"gopkg.in/DataDog/dd-trace-go.v1/ddtrace/tracer"
 )
-
-type contextKey string
-
-const (
-	traceIDKey      contextKey = "traceID"
-	gcpProjectKey   contextKey = "gcpProject"
-	maxSeverityKey  contextKey = "maxSeverity"
-)
-
-var severityOrder = map[string]int{
-	"DEBUG": 0, "INFO": 1, "WARNING": 2, "ERROR": 3,
-}
-
-// TraceIDFromContext extracts the trace ID stored by the logging middleware.
-func TraceIDFromContext(ctx context.Context) string {
-	if v, ok := ctx.Value(traceIDKey).(string); ok {
-		return v
-	}
-	return ""
-}
-
-// GCPProjectFromContext extracts the GCP project ID stored by the logging middleware.
-func GCPProjectFromContext(ctx context.Context) string {
-	if v, ok := ctx.Value(gcpProjectKey).(string); ok {
-		return v
-	}
-	return ""
-}
-
-// EscalateSeverity updates the max severity tracked for the current request.
-// The parent request log will use the highest severity seen.
-func EscalateSeverity(ctx context.Context, severity string) {
-	if p, ok := ctx.Value(maxSeverityKey).(*string); ok && p != nil {
-		if severityOrder[severity] > severityOrder[*p] {
-			*p = severity
-		}
-	}
-}
-
-func maxSeverityFromContext(ctx context.Context) string {
-	if p, ok := ctx.Value(maxSeverityKey).(*string); ok && p != nil {
-		return *p
-	}
-	return "INFO"
-}
 
 type loggedResponseData struct {
 	status int
@@ -138,10 +95,10 @@ func withLogging(s *statsd.Client, out io.Writer) Middleware {
 			)
 			defer span.Finish()
 
-			ctx = context.WithValue(ctx, traceIDKey, traceID)
-			ctx = context.WithValue(ctx, gcpProjectKey, gcpProject)
+			ctx = context.WithValue(ctx, logging.TraceIDKey, traceID)
+			ctx = context.WithValue(ctx, logging.GCPProjectKey, gcpProject)
 			initialSeverity := "INFO"
-			ctx = context.WithValue(ctx, maxSeverityKey, &initialSeverity)
+			ctx = context.WithValue(ctx, logging.MaxSeverityKey, &initialSeverity)
 
 			defer func() {
 				if err := recover(); err != nil {
@@ -160,11 +117,11 @@ func withLogging(s *statsd.Client, out io.Writer) Middleware {
 			}
 			switch {
 			case status >= 500:
-				EscalateSeverity(ctx, "ERROR")
+				logging.EscalateSeverity(ctx, "ERROR")
 			case status >= 400:
-				EscalateSeverity(ctx, "WARNING")
+				logging.EscalateSeverity(ctx, "WARNING")
 			}
-			severity := maxSeverityFromContext(ctx)
+			severity := logging.MaxSeverityFromContext(ctx)
 			writeJSONLog(out, severity, r, &responseData, duration, gcpProject, traceID, "")
 			if s != nil {
 				s.Distribution("hishtory.request_duration", float64(duration.Microseconds())/1_000, []string{"handler:" + getFunctionName(h)}, 1.0)
@@ -218,8 +175,8 @@ func withPanicGuard(s *statsd.Client) Middleware {
 	return func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 			defer func() {
-				if r := recover(); r != nil {
-					fmt.Printf("caught panic: %s\n", r)
+				if rec := recover(); rec != nil {
+					logging.Logf(r.Context(), "ERROR", "caught panic: %s", rec)
 					if s != nil {
 						s.Incr("hishtory.error", []string{"handler:" + getFunctionName(h)}, 1.0)
 					}

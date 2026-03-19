@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strconv"
 
+	"github.com/ddworken/hishtory/backend/server/internal/logging"
+
 	httptrace "gopkg.in/DataDog/dd-trace-go.v1/contrib/net/http"
 	"gopkg.in/DataDog/dd-trace-go.v1/ddtrace/tracer"
 	"gopkg.in/DataDog/dd-trace-go.v1/profiler"
@@ -39,7 +41,7 @@ func configureObservability(mux *httptrace.ServeMux, releaseVersion string) func
 		),
 	)
 	if err != nil {
-		fmt.Printf("Failed to start DataDog profiler: %v\n", err)
+		logging.Logf(nil, "WARNING", "Failed to start DataDog profiler: %v", err)
 	}
 	// Tracer
 	tracer.Start(

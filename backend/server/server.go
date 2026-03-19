@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ddworken/hishtory/backend/server/internal/database"
+	"github.com/ddworken/hishtory/backend/server/internal/logging"
 	"github.com/ddworken/hishtory/backend/server/internal/release"
 	"github.com/ddworken/hishtory/backend/server/internal/server"
 
@@ -62,7 +63,7 @@ func OpenDB() (*database.DB, error) {
 
 	config := gorm.Config{Logger: getLoggerConfig()}
 
-	fmt.Println("Connecting to DB")
+	logging.Log(nil, "INFO", "Connecting to DB")
 	var db *database.DB
 	if sqliteDb != "" {
 		var err error
@@ -83,7 +84,7 @@ func OpenDB() (*database.DB, error) {
 		}
 	}
 	if !isProductionEnvironment() {
-		fmt.Println("AutoMigrating DB tables")
+		logging.Log(nil, "INFO", "AutoMigrating DB tables")
 		err := db.AddDatabaseTables()
 		if err != nil {
 			return nil, fmt.Errorf("failed to create underlying DB tables: %w", err)
@@ -95,7 +96,7 @@ func OpenDB() (*database.DB, error) {
 	}
 	if os.Getenv("HISHTORY_COMPOSE_TEST") != "" {
 		// Run an extra round of migrations to test the migration code path to prevent issues like #241
-		fmt.Println("AutoMigrating DB tables a second time for test coverage")
+		logging.Log(nil, "INFO", "AutoMigrating DB tables a second time for test coverage")
 		err := db.AddDatabaseTables()
 		if err != nil {
 			return nil, fmt.Errorf("failed to create underlying DB tables: %w", err)
@@ -164,7 +165,7 @@ func runBackgroundJobs(ctx context.Context, srv *server.Server, db *database.DB,
 	for {
 		err := cron(ctx, db, stats)
 		if err != nil {
-			fmt.Printf("Cron failure: %v", err)
+			logging.Logf(ctx, "ERROR", "Cron failure: %v", err)
 		}
 		srv.UpdateReleaseVersion(release.Version, release.BuildUpdateInfo(release.Version))
 		time.Sleep(10 * time.Minute)
@@ -172,13 +173,13 @@ func runBackgroundJobs(ctx context.Context, srv *server.Server, db *database.DB,
 }
 
 func InitDB() *database.DB {
-	fmt.Println("Opening DB")
+	logging.Log(nil, "INFO", "Opening DB")
 	db, err := OpenDB()
 	if err != nil {
 		panic(fmt.Errorf("OpenDB: %w", err))
 	}
 
-	fmt.Println("Pinging DB to confirm liveness")
+	logging.Log(nil, "INFO", "Pinging DB to confirm liveness")
 	if err := db.Ping(); err != nil {
 		panic(fmt.Errorf("ping: %w", err))
 	}
@@ -192,11 +193,14 @@ func InitDB() *database.DB {
 			panic(fmt.Errorf("failed to set max idle conns: %w", err))
 		}
 	}
-	fmt.Println("Done initializing DB")
+	logging.Log(nil, "INFO", "Done initializing DB")
 	return db
 }
 
 func main() {
+	// Initialize structured logging
+	logging.SetWriter(server.GetLogWriter())
+
 	// Startup check:
 	release.Version = ReleaseVersion
 	if release.Version == "UNKNOWN" && !isTestEnvironment() {
@@ -207,7 +211,7 @@ func main() {
 	db := InitDB()
 	stats, err := statsd.New(StatsdSocket)
 	if err != nil {
-		fmt.Printf("Failed to start DataDog statsd: %v\n", err)
+		logging.Logf(nil, "WARNING", "Failed to start DataDog statsd: %v", err)
 	}
 
 	srv := server.NewServer(
