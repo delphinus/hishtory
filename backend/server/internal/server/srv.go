@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ddworken/hishtory/backend/server/internal/database"
@@ -89,23 +90,70 @@ func NewServer(db *database.DB, options ...Option) *Server {
 	return &srv
 }
 
-// GetLogWriter returns an io.Writer that writes to both stdout and the log file
-// specified by HISHTORY_LOG_FILE. If the env var is not set, only stdout is used.
-func GetLogWriter() io.Writer {
-	logFile := os.Getenv("HISHTORY_LOG_FILE")
-	if logFile == "" {
-		return os.Stdout
+// rotatableWriter wraps a writer that can be swapped atomically. Used so all
+// log consumers (logging.SetWriter, GORM logger, request-logging middleware)
+// share the same underlying writer; a single ReopenLogFile() then rotates
+// the destination for everyone at once.
+type rotatableWriter struct {
+	mu     sync.RWMutex
+	target io.Writer
+	file   *os.File
+}
+
+func (r *rotatableWriter) Write(p []byte) (int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.target.Write(p)
+}
+
+func (r *rotatableWriter) reopen() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.file != nil {
+		_ = r.file.Close()
+		r.file = nil
 	}
-	if err := os.MkdirAll(filepath.Dir(logFile), 0755); err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to create log directory: %v\n", err)
-		return os.Stdout
+	path := os.Getenv("HISHTORY_LOG_FILE")
+	if path == "" {
+		r.target = os.Stdout
+		return nil
 	}
-	f, err := os.OpenFile(logFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		r.target = os.Stdout
+		return fmt.Errorf("failed to create log directory: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to open log file %s: %v\n", logFile, err)
-		return os.Stdout
+		r.target = os.Stdout
+		return fmt.Errorf("failed to open log file %s: %w", path, err)
 	}
-	return io.MultiWriter(os.Stdout, f)
+	r.file = f
+	r.target = io.MultiWriter(os.Stdout, f)
+	return nil
+}
+
+var (
+	globalLogWriter = &rotatableWriter{target: os.Stdout}
+	logInitOnce     sync.Once
+)
+
+// GetLogWriter returns the shared log writer. The first call initializes
+// from HISHTORY_LOG_FILE; subsequent calls return the same writer so that
+// ReopenLogFile() can swap the destination for all consumers at once.
+func GetLogWriter() io.Writer {
+	logInitOnce.Do(func() {
+		if err := globalLogWriter.reopen(); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+		}
+	})
+	return globalLogWriter
+}
+
+// ReopenLogFile closes the current log file and opens HISHTORY_LOG_FILE again.
+// Intended to be invoked from a SIGHUP handler so newsyslog (or other log
+// rotators) can rotate the file without losing subsequent log lines.
+func ReopenLogFile() error {
+	return globalLogWriter.reopen()
 }
 
 func (s *Server) Run(ctx context.Context, addr string) error {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/ddworken/hishtory/backend/server/internal/database"
@@ -200,6 +202,21 @@ func InitDB() *database.DB {
 func main() {
 	// Initialize structured logging
 	logging.SetWriter(server.GetLogWriter())
+
+	// SIGHUP reopens the log file so external log rotators (newsyslog, logrotate)
+	// can rotate HISHTORY_LOG_FILE without the server losing subsequent writes.
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGHUP)
+	go func() {
+		for range sigCh {
+			logging.Log(context.Background(), "INFO", "SIGHUP received, reopening log file")
+			if err := server.ReopenLogFile(); err != nil {
+				logging.Logf(context.Background(), "ERROR", "Failed to reopen log file: %v", err)
+				continue
+			}
+			logging.Log(context.Background(), "INFO", "Log file reopened")
+		}
+	}()
 
 	// Startup check:
 	release.Version = ReleaseVersion
